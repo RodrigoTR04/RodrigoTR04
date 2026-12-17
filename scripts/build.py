@@ -4,7 +4,7 @@
 Every panel is drawn on a 280-unit-wide canvas and scaled 3x, so 1 unit = one chunky pixel.
 Text uses the built-in 5x7 bitmap font below. Run: python3 scripts/build.py
 """
-import datetime as dt, json, math, os, random
+import datetime as dt, json, math, os, random, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USER = "RodrigoTR04"
@@ -209,12 +209,61 @@ def wrap(s, n):
     return out + [cur] if cur else out
 
 
+_RECT = re.compile(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="(#\w+)" ?/>')
+_TOK = re.compile(r'<rect x="[-\d.]+" y="[-\d.]+" width="[\d.]+" height="[\d.]+" fill="#\w+" ?/>|<[^>]+>|[^<]+')
+
+
+def merge_rects(body):
+    """Merge plain same-colour rects into one path per colour without changing paint order."""
+    out, groups = [], []
+
+    def flush():
+        for col, rs in groups:
+            d = "".join(f"M{x:g} {y:g}h{w:g}v{h:g}h{-w:g}z" for x, y, w, h in rs)
+            out.append(f'<path fill="{col}" d="{d}"/>' if len(rs) > 1 else f'<rect x="{rs[0][0]:g}" y="{rs[0][1]:g}" width="{rs[0][2]:g}" height="{rs[0][3]:g}" fill="{col}"/>')
+        groups.clear()
+
+    for tok in _TOK.findall(body):
+        m = _RECT.fullmatch(tok)
+        if not m:
+            flush()
+            out.append(tok)
+            continue
+        x, y, w, h = map(float, m.groups()[:4])
+        col = m.group(5)
+        r = (x, y, w, h)
+        target = None
+        for gi in range(len(groups) - 1, -1, -1):
+            gc, rs = groups[gi]
+            if gc == col:
+                target = gi
+                break
+            if any(x < a + c and a < x + w and y < b + d and b < y + h for a, b, c, d in rs):
+                break
+        if target is None:
+            groups.append((col, [r]))
+        else:
+            groups[target][1].append(r)
+    flush()
+    return "".join(out)
+
+
+PLAY_SECONDS = 30  # animations run about this long after the page loads, then stop (no CPU at rest)
+
+
+def finite(css):
+    def sub(m):
+        dur = float(m.group(2))
+        return f"{m.group(1)}{max(1, round(PLAY_SECONDS / dur))} both"
+    return re.sub(r"(animation:[\w-]+ ([\d.]+)s [^;}]*?)infinite", sub, css)
+
+
 def doc(w, h, body, css="", desc="", defs=""):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w * 3}" height="{h * 3}" viewBox="0 0 {w} {h}" '
             f'shape-rendering="crispEdges" role="img" aria-label="{desc}"><title>{desc}</title>'
-            f"<defs>{defs}</defs><style>{css}"
+            f"<defs>{defs}</defs><style>{finite(css)}"
             "@media (prefers-reduced-motion: reduce){*{animation:none!important}}</style>"
-            f"{body}</svg>")
+            f"{merge_rects(body)}</svg>")
 
 
 def disc(cx, cy, r, c):
@@ -286,9 +335,9 @@ def st_deck():
     mx, my, mw, mh = 14, 39, 146, 17
     b.append(lcd(mx, my, mw, mh))
     defs.append(f'<clipPath id="mq"><rect x="{mx + 2}" y="{my}" width="{mw - 4}" height="{mh}"/></clipPath>')
-    L = tw(msg) + 6
+    L = len(msg) * 6
     b.append(f'<g clip-path="url(#mq)"><g class="mq">{text(msg, mx + 4, my + 5, "#98f088")}{text(msg, mx + 4 + L, my + 5, "#98f088")}</g></g>')
-    css.append(f".mq{{animation:mq {L / 14:.0f}s linear infinite}}@keyframes mq{{to{{transform:translateX(-{L}px)}}}}")
+    css.append(f".mq{{animation:mq {len(msg) * .25:g}s steps({len(msg)}) infinite}}@keyframes mq{{to{{transform:translateX(-{L}px)}}}}")
     # two analog VU meters
     for k, (x, lab, val) in enumerate([(170, str(S["year"]), S["contrib_year"]), (222, "ALL", S["contrib_all"])]):
         y, w, h = 10, 46, 34
@@ -302,11 +351,11 @@ def st_deck():
         b.append(f'<line class="nd{k}" x1="{cx}" y1="{cy}" x2="{cx}" y2="{cy - r + 2}" stroke="#202020" stroke-width="1" shape-rendering="auto"/>')
         b.append(R(cx - 2, cy - 1, 5, 3, "#3a3a44"))
         kf = "".join(f"{p}%{{transform:rotate({a}deg)}}" for p, a in zip(range(0, 101, 10), random.Random(k).choices(range(-40, 36), k=11)))
-        css.append(f".nd{k}{{transform-origin:{cx}px {cy}px;animation:nd{k} {2.6 + k * .7:.1f}s ease-in-out infinite}}@keyframes nd{k}{{{kf}}}")
+        css.append(f".nd{k}{{transform-origin:{cx}px {cy}px;animation:nd{k} 10s steps(1) infinite}}@keyframes nd{k}{{{kf}}}")
         b.append(text(lab, cx - 2, y + h + 3, "#4a4a58", anchor="middle"))
         b.append(lcd(x + 4, y + h + 12, w - 8, 11 - 0) + text(f"{val:04d}", cx, y + h + 14, "#98f088", anchor="middle"))
     b.append(R(W - 23, 10, 5, 5, "#300808") + R(W - 22, 11, 3, 3, "#f83030", 'class="led"'))
-    css.append(".led{animation:ld 1.4s steps(1) infinite}@keyframes ld{50%{opacity:.25}}")
+    css.append(".led{animation:ld 2s steps(1) infinite}@keyframes ld{50%{opacity:.25}}")
     return doc(W, H, "".join(b), "".join(css), f"{S['name'].title()} sound test, volume {S['year']}", "".join(defs))
 
 
@@ -353,8 +402,8 @@ def st_console():
         b.append(text(lb, lx + lw - 3, ry + (lanes - 1 - k) * lane + 2, "#2c6a38", anchor="end"))
     tx = x0 + (dt.date.fromisoformat(TODAY) - _start).days * xw / YEARLEN
     b.append(f'<rect class="ph" x="{x0}" y="{ry - 2}" width="2" height="{lanes * lane + 3}" fill="#f8f8c8" opacity=".75"/>')
-    css.append(f".ph{{animation:ph 12s linear infinite}}@keyframes ph{{to{{transform:translateX({tx - x0:.0f}px)}}}}"
-               ".hot{animation:ld .7s steps(1) infinite}@keyframes ld{50%{opacity:.35}}")
+    css.append(f".ph{{animation:ph 24s steps(48) infinite}}@keyframes ph{{to{{transform:translateX({tx - x0:.0f}px)}}}}"
+               ".hot{animation:ld 2s steps(1) infinite}@keyframes ld{50%{opacity:.35}}")
     b.append(text(f"HIGHER = MORE ~ {S['active_days']} NOTES PLAYED", lx + lw / 2, ly + lh - 9, "#4c8a50", anchor="middle"))
     # mixer
     mx_, my = 8, 118
@@ -370,7 +419,7 @@ def st_console():
         segs = "".join(R(cx + 1, my + 46 - s * 4, 4, 3, "#58e078" if s < 5 else "#f8d038" if s < 7 else "#f85050") for s in range(9))
         kf = "".join(f"{p}%{{transform:scaleY({rng.uniform(.15, max(.3, v / LMAX)):.2f})}}" for p in range(0, 101, 20))
         b.append(f'<g class="vu{i}">{segs}</g>')
-        css.append(f".vu{i}{{transform-origin:0 {my + 50}px;animation:vu{i} {0.6 + i * .07:.2f}s steps(1) infinite}}@keyframes vu{i}{{{kf}}}")
+        css.append(f".vu{i}{{transform-origin:0 {my + 50}px;animation:vu{i} 5s steps(1) infinite}}@keyframes vu{i}{{{kf}}}")
         fx = cx + 10
         b.append(R(fx + 2, my + 13, 2, 38, "#101014"))
         ky = my + 47 - round(v / LMAX * 34)
@@ -431,11 +480,8 @@ def st_eq():
             segs.append(R(round(x), base - s - 1, 3, 1, col))
         b.append(R(round(x), base - 1, 3, 1, "#1c3a22"))
         if segs:
-            d = rng.uniform(.5, 1.2)
-            css.append(f".sp{i}{{transform-origin:0 {base}px;animation:sp {d:.2f}s steps(2) infinite;animation-delay:-{rng.random():.2f}s}}")
-            b.append(f'<g class="sp{i}">{"".join(segs)}</g>')
+            b.append("".join(segs))
             b.append(R(round(x), base - hgt - 2, 3, 1, "#f8f8c8"))
-    css.append("@keyframes sp{50%{transform:scaleY(.82)}}")
     for m in range(12):
         x = sx + 4 + ((dt.date(S["year"], m + 1, 1) - _start).days + 4) / 7 * step
         if m % 2 == 0:
@@ -487,9 +533,8 @@ def st_track(i):
         hgt = max(1, round(a * 4))
         bars.append(R(wx + t * 2, wy - hgt, 1, hgt * 2, col))
     b.append(f'<g opacity=".9">{"".join(bars)}</g>')
-    b.append(f'<rect class="tp" x="{wx}" y="{wy - 5}" width="1" height="10" fill="#ffffff"/>')
-    css.append(f".tp{{animation:tp {7 + i}s linear infinite}}@keyframes tp{{to{{transform:translateX({ww}px)}}}}"
-               ".pl{animation:bl 1s steps(1) infinite}@keyframes bl{50%{opacity:.3}}")
+    if i == 0:
+        css.append(".pl{animation:bl 2s steps(1) infinite}@keyframes bl{50%{opacity:.3}}")
     return doc(W, H, "".join(b), "".join(css), f"Track {i + 1}: {name.title()}, {line.lower()}")
 
 
@@ -517,11 +562,11 @@ def st_tape():
     # reels with tape pack that moves from left to right
     for k, rx in enumerate((wx + 12, wx + ww - 12)):
         ry = wy + wh // 2
-        b.append(f'<circle cx="{rx}" cy="{ry}" r="9" fill="#5a3a20" shape-rendering="auto">'
-                 f'<animate attributeName="r" values="{"10;5;10" if k == 0 else "5;10;5"}" dur="24s" repeatCount="indefinite"/></circle>')
+        b.append(f'<circle cx="{rx}" cy="{ry}" r="{9 if k == 0 else 6}" fill="#5a3a20" shape-rendering="auto">'
+                 f'</circle>')
         hub = disc(0, 0, 4, "#e8e8f0") + R(-1, -4, 2, 8, "#3a3a46") + R(-4, -1, 8, 2, "#3a3a46") + disc(0, 0, 1, "#3a3a46")
         b.append(f'<g transform="translate({rx} {ry})"><g class="reel">{hub}</g></g>')
-    css.append(".reel{animation:rl 1.4s steps(8) infinite}@keyframes rl{to{transform:rotate(360deg)}}")
+    css.append(".reel{animation:rl 8s steps(8) infinite}@keyframes rl{to{transform:rotate(360deg)}}")
     # tape path at the bottom of the shell
     b.append(poly([(cx0 + 50, cy0 + ch - 2), (cx0 + 62, cy0 + ch - 12), (cx0 + cw - 62, cy0 + ch - 12), (cx0 + cw - 50, cy0 + ch - 2)], "#2a2a34"))
     for hx in (cx0 + 80, cx0 + cw // 2, cx0 + cw - 80):
@@ -537,7 +582,7 @@ def st_tape():
         b.append(text(lab, x + 16, by + 5 + (1 if down else 0), "#3a3a48", anchor="middle"))
         if led:
             b.append(R(x + 26, by + 3 + (2 if down else 0), 2, 2, led, 'class="led"' if down else 'opacity=".35"'))
-    css.append(".led{animation:ld 1.2s steps(1) infinite}@keyframes ld{50%{opacity:.3}}")
+    css.append(".led{animation:ld 2s steps(1) infinite}@keyframes ld{50%{opacity:.3}}")
     b.append(lcd(184, by, 86, 16) + text("COUNTER", 188, by + 5, "#3c8a48") + text(f"{S['contrib_all']:04d}", 266, by + 5, "#98f088", anchor="end"))
     return doc(W, H, "".join(b), "".join(css), "Cassette deck: what I'm targeting, side A and side B")
 
@@ -552,7 +597,7 @@ def st_footer():
                 b.append(R(x, y, 1, 1, "#0e0e12"))
     b.append(text("THANKS FOR LISTENING", W / 2, 10, "#3a3a48", anchor="middle"))
     b.append(f'<g class="ps">{text("PRESS START ~ " + str(S["year"] + 1), W / 2, 22, "#e03838", anchor="middle")}</g>')
-    css.append(".ps{animation:ld 1.2s steps(1) infinite}@keyframes ld{50%{opacity:0}}")
+    css.append(".ps{animation:ld 2s steps(1) infinite}@keyframes ld{50%{opacity:0}}")
     return doc(W, H, "".join(b), "".join(css), "Thanks for listening")
 
 
