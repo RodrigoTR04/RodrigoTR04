@@ -1,6 +1,6 @@
 {
  "year": 2026,
- "today": "2026-12-24",
+ "today": "2026-12-25",
  "contrib_year": 1804,
  "days": [
   [
@@ -1434,13 +1434,17 @@
   [
    "2026-12-24",
    0
+  ],
+  [
+   "2026-12-25",
+   0
   ]
  ],
  "streak": 36,
  "active_days": 164,
  "best_day": 88,
  "best_date": "2026-08-21",
- "elapsed": 358,
+ "elapsed": 359,
  "contrib_all": 1837,
  "repos": 39,
  "prs": 74,
