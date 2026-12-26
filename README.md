@@ -1,7 +1,7 @@
 <div align="center">
 
 <img src="./assets/deck.svg" alt="Rodrigo sound test, volume 2026" width="100%"/>
-<img src="./assets/console.svg" alt="Piano roll: every day of 2026 is a note, higher means more contributions. 1804 contributions, best day 88, 36-day streak." width="100%"/>
+<img src="./assets/console.svg" alt="Piano roll: every day of 2026 is a note, higher means more contributions. 1805 contributions, best day 88, 36-day streak." width="100%"/>
 <img src="./assets/eq.svg" alt="Contributions by weekday and by week" width="100%"/>
 <img src="./assets/tracks.svg" alt="Track select" width="100%"/>
 <a href="https://github.com/RodrigoTR04/killer-instinct-gold-n64"><img src="./assets/track-1.svg" alt="Track 1: Ki Gold Decomp, byte-exact n64 decompilation" width="100%"/></a>
